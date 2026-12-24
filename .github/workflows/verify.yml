@@ -1,0 +1,50 @@
+# Run this by hand after a release, when all its files are up: on every platform it installs that version and runs it
+# without a license, expecting it to stop (exit 77).
+name: verify
+run-name: verify ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The released version, e.g. 1.0.0-eap.2"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Install it and run it
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/master"
+          if [ "$RUNNER_OS" = Windows ]; then
+            name="kurkikr-$VERSION-windows-x86_64"
+            curl -fsSLO "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$name.zip"
+            unzip -q "$name.zip"
+            bin="$name/bin/kurkikr.exe"
+          else
+            export KURKIKR_HOME="$RUNNER_TEMP/kurkikr"
+            curl -fsSL "$raw/install.sh" | sh -s -- --version="$VERSION" --no-path-update 2>&1 | tee install.log
+            # On Linux gpg is there, so the signature must have been checked.
+            if [ "$RUNNER_OS" = Linux ]; then grep -q "Signature ok" install.log; fi
+            bin="$KURKIKR_HOME/bin/kurkikr"
+          fi
+          "$bin" --version | grep -F "$VERSION"
+          mkdir empty
+          code=0
+          "$bin" -p empty --no-write || code=$?
+          test "$code" = 77 || { echo "::error::expected exit 77 without a license, got $code"; exit 1; }
