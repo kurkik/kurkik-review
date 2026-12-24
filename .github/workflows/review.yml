@@ -98,7 +98,7 @@ jobs:
       - uses: actions/checkout@v4
       # A release pins this to its own tag (distribution/sync.py): `uses` takes no expression.
       - id: review
-        uses: kurkik/kurkik-review@master
+        uses: kurkik/kurkik-review@v1.0.0-eap.1
         with:
           path: ${{ inputs.path }}
           exclude: ${{ inputs.exclude }}
