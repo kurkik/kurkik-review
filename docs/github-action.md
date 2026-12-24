@@ -12,6 +12,7 @@ The same text goes to the job summary, and the reports are uploaded as an artifa
 
 - [Setup](#setup)
 - [Code scanning](#code-scanning)
+- [Reusable workflow](#reusable-workflow)
 - [License](#license)
 - [Inputs and outputs](#inputs-and-outputs)
 - [How it works](#how-it-works)
@@ -60,6 +61,7 @@ and no Python.
 | `contents: read` | `actions/checkout`, and `git fetch` of the base commit |
 | `pull-requests: write` | list, create and update the PR's comment (they are issue comments on the pull request) |
 | `security-events: write` | only with `upload-sarif: true`: [code scanning](#code-scanning) |
+| `actions: read` | only with `upload-sarif: true` in a private repository |
 
 Without `pull-requests: write` the comment step fails with a warning, and the job still passes. With `comment: false`
 only `contents: read` is needed.
@@ -89,6 +91,24 @@ With `upload-sarif: true` the findings also go to GitHub code scanning: they are
 tab, and a pull request shows the ones it introduces on the changed lines. Code scanning is available for public
 repositories, and for private ones with GitHub Code Security.
 
+### Turn it on
+
+Until the first upload, the repository's **Security** tab shows **Code scanning alerts • Needs setup**. To set it up with
+Kurkik Review:
+
+1. **Private repositories only:** in **Settings → Advanced Security**, enable **GitHub Code Security**.
+2. In **Settings → Secrets and variables → Actions**, add the repository secret `KURKIK_REVIEW_LICENSE_KEY` with your
+   license key.
+3. In the **Actions** tab, choose **New workflow**, then **set up a workflow yourself**. Paste the
+   [reusable workflow](#reusable-workflow) example, save it as `.github/workflows/kurkik-review.yml` and commit it to
+   the default branch.
+4. When that run finishes, the findings are under **Security → Code scanning**.
+
+Kurkik Review is not among the workflows GitHub suggests under **New workflow**, so add the file yourself. CodeQL,
+which the setup page offers, is a separate scanner: Kurkik Review does not need it.
+
+### With the action
+
 ```yaml
 on:
   pull_request:
@@ -99,6 +119,7 @@ permissions:
   contents: read
   pull-requests: write
   security-events: write
+  actions: read         # private repositories
 
 jobs:
   kurkik-review:
@@ -116,6 +137,40 @@ jobs:
 - If the example's `concurrency` group is kept, make it `kurkik-review-${{ github.event.pull_request.number || github.ref }}`.
 - When the action runs on several paths, give each run its own `sarif-category`, or each upload replaces the other's.
 - A failed upload is a warning, and the job still passes.
+
+## Reusable workflow
+
+The same review as one job: it checks out the code and runs the action, with `upload-sarif` on.
+
+```yaml
+name: Kurkik Review
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  kurkik-review:
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write
+      actions: read         # private repositories
+    uses: kurkik/kurkik-review/.github/workflows/review.yml@master   # or a release tag
+    secrets:
+      license-key: ${{ secrets.KURKIK_REVIEW_LICENSE_KEY }}
+    with:
+      fail-on: new-errors
+```
+
+- The job has the permissions the calling job gives it, so give all of those above.
+- A release tag of the workflow runs the action of the same release.
+- Inputs: `runs-on` (default `ubuntu-latest`), `path`, `exclude`, `base-ref`, `comment`, `fail-on`, `version`,
+  `upload-sarif` (default `true`), `sarif-category`, `upload-artifact`, `artifact-name`. Secrets: `license-key`,
+  `license-lease`. See [Inputs and outputs](#inputs-and-outputs).
+- Outputs: `api-changes`, `findings`, `new-findings`, `new-errors`, `comment-url`.
+- To add steps to the job, such as the license cache, use the action instead.
 
 ## License
 
@@ -360,8 +415,8 @@ jobs:
 ```
 
 `pull_request_target` runs with a write token in the base repository's context. That is dangerous when a workflow
-**builds or runs** the PR's code. kurkikr only reads source files and never runs them, and the action builds kurkikr
-from the action's own source, not from the PR. That is safe only while **no other step in that job runs anything from
+**builds or runs** the PR's code. kurkikr only reads source files and never runs them, and the action installs kurkikr
+from a signed release, not from the PR. That is safe only while **no other step in that job runs anything from
 the checkout**, so keep this job to these two steps, and pin the action to a commit. In this mode the head is the PR's
 head commit, not a merge commit, so the diff is against the base branch's tip at the time of the event.
 
@@ -377,7 +432,7 @@ head commit, not a merge commit, so the diff is against the base branch's tip at
 | Two pushes in quick succession | Use the `concurrency` group from the example, so the older run is cancelled. Both runs would update the same comment anyway, never adding a second |
 | Files with syntax errors | Used as far as they parse, and listed in a note in the comment |
 | No license, or one that has expired or ended | An error annotation, exit code 77; no reports and no comment |
-| kurkikr fails to build, or `git`/`jq`/`gh` are missing | The step fails, and the job with it |
+| kurkikr cannot be installed, or `git`/`jq`/`gh` are missing | The step fails, and the job with it |
 
 ## Known limitations
 
@@ -397,9 +452,7 @@ head commit, not a merge commit, so the diff is against the base branch's tip at
   changed a file, a line number in it can be a few lines off.
 - **`git archive`** follows `.gitattributes`: files marked `export-ignore` are missing from the base, and Git LFS files
   appear as pointers. Neither normally holds messaging code.
-- **Build time.** There are no release binaries yet, so the first run on a runner builds kurkikr (about 1–2 minutes;
-  later runs use the cache). It needs Rust 1.90 or newer, which GitHub's hosted runners have. Linux and macOS runners
-  are tested; Windows runners aren't.
+- **Runners.** Linux and macOS. The action does not install kurkikr on Windows.
 - **GitHub only.** A GitLab CI component would reuse `kurkikr diff --comment` and needs its own posting script.
 - Everything in the README's *Known limits* applies to both sides: for example, Kotlin import aliases, and templates
   that are reached through an untyped factory.

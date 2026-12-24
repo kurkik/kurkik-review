@@ -86,6 +86,26 @@ jobs:
           license-key: ${{ secrets.KURKIK_REVIEW_LICENSE_KEY }}
 ```
 
+Or as a reusable workflow, which also sends the findings to
+[code scanning](docs/github-action.md#code-scanning) ([how to turn it on](docs/github-action.md#turn-it-on)):
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  kurkik-review:
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write
+      actions: read   # private repositories
+    uses: kurkik/kurkik-review/.github/workflows/review.yml@master   # or a release tag
+    secrets:
+      license-key: ${{ secrets.KURKIK_REVIEW_LICENSE_KEY }}
+```
+
 ## Documentation
 
 - [The GitHub Action and `kurkikr diff`](docs/github-action.md)

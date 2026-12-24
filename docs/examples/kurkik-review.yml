@@ -10,6 +10,7 @@ permissions:
   contents: read        # check out the code and fetch the base commit
   pull-requests: write  # create and update the comment
   # security-events: write  # with upload-sarif; see docs/github-action.md, "Code scanning"
+  # actions: read           # with upload-sarif in a private repository
 
 concurrency:
   group: kurkik-review-${{ github.event.pull_request.number }}

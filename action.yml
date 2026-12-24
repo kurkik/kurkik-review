@@ -1,7 +1,5 @@
 name: Kurkik Review
-description: >-
-  Messaging API review for pull requests: which Kafka, RabbitMQ, JMS, Pulsar, SQS, SNS, STOMP, MQTT, NATS and Redis
-  APIs a change adds, removes or changes, and what the inspections find. Posts one PR comment and keeps it up to date.
+description: Review the Kafka, RabbitMQ, JMS, Pulsar, SQS, SNS, STOMP, MQTT, NATS and Redis APIs a pull request changes.
 author: Pavel Bodiachevskii
 branding:
   icon: git-pull-request

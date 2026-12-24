@@ -1,0 +1,114 @@
+# The Action as a reusable workflow, with the findings uploaded to code scanning:
+#
+#   jobs:
+#     kurkik-review:
+#       permissions:
+#         contents: read
+#         pull-requests: write
+#         security-events: write
+#         actions: read            # private repositories
+#       uses: kurkik/kurkik-review/.github/workflows/review.yml@master
+#       secrets:
+#         license-key: ${{ secrets.KURKIK_REVIEW_LICENSE_KEY }}
+#
+# No permissions are declared here: the job has the caller's. See docs/github-action.md.
+name: Kurkik Review
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: The runner label. Linux or macOS.
+        type: string
+        default: ubuntu-latest
+      path:
+        description: The project to scan, relative to the repository root.
+        type: string
+        default: "."
+      exclude:
+        description: Leave out files whose path contains one of these texts. One per line.
+        type: string
+        default: ""
+      base-ref:
+        description: "What to compare against. Default: the pull request's base commit."
+        type: string
+        default: ""
+      comment:
+        description: Post the report as a pull request comment.
+        type: boolean
+        default: true
+      fail-on:
+        description: "`none`, `new-errors` or `api-changes`."
+        type: string
+        default: none
+      version:
+        description: "The kurkikr release to use, or `latest`. Default: the one that goes with this workflow."
+        type: string
+        default: ""
+      upload-sarif:
+        description: Upload the findings to code scanning.
+        type: boolean
+        default: true
+      sarif-category:
+        description: The code scanning category of that upload.
+        type: string
+        default: kurkik-review
+      upload-artifact:
+        description: Upload the reports as an artifact.
+        type: boolean
+        default: true
+      artifact-name:
+        description: Name of that artifact.
+        type: string
+        default: kurkik-review
+    secrets:
+      license-key:
+        description: The Kurkik Review license key.
+        required: false
+      license-lease:
+        description: An offline key, for runners that cannot reach the lease server.
+        required: false
+    outputs:
+      api-changes:
+        description: APIs added, removed, changed and moved, added up.
+        value: ${{ jobs.review.outputs.api-changes }}
+      findings:
+        description: Inspection findings on the head.
+        value: ${{ jobs.review.outputs.findings }}
+      new-findings:
+        description: Findings the base did not have.
+        value: ${{ jobs.review.outputs.new-findings }}
+      new-errors:
+        description: ERROR findings the base did not have.
+        value: ${{ jobs.review.outputs.new-errors }}
+      comment-url:
+        description: The pull request comment, when one was posted.
+        value: ${{ jobs.review.outputs.comment-url }}
+
+jobs:
+  review:
+    runs-on: ${{ inputs.runs-on }}
+    outputs:
+      api-changes: ${{ steps.review.outputs.api-changes }}
+      findings: ${{ steps.review.outputs.findings }}
+      new-findings: ${{ steps.review.outputs.new-findings }}
+      new-errors: ${{ steps.review.outputs.new-errors }}
+      comment-url: ${{ steps.review.outputs.comment-url }}
+    steps:
+      - uses: actions/checkout@v4
+      # A release pins this to its own tag (distribution/sync.py): `uses` takes no expression.
+      - id: review
+        uses: kurkik/kurkik-review@master
+        with:
+          path: ${{ inputs.path }}
+          exclude: ${{ inputs.exclude }}
+          base-ref: ${{ inputs.base-ref }}
+          comment: ${{ inputs.comment }}
+          fail-on: ${{ inputs.fail-on }}
+          version: ${{ inputs.version }}
+          upload-sarif: ${{ inputs.upload-sarif }}
+          sarif-category: ${{ inputs.sarif-category }}
+          upload-artifact: ${{ inputs.upload-artifact }}
+          artifact-name: ${{ inputs.artifact-name }}
+          license-key: ${{ secrets.license-key }}
+          license-lease: ${{ secrets.license-lease }}
