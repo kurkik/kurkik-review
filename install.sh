@@ -156,11 +156,16 @@ verify_signature() {
   gpg --homedir "$_gnupg" --batch --with-colons --fingerprint 2>/dev/null | grep '^fpr:' | grep -qi ":$PGP_FINGERPRINT:" ||
     fail "the key at $PGP_KEY_URL is not the release key (fingerprint $PGP_FINGERPRINT)"
   fetch "$base/$archive.asc" "$work/$archive.asc" 2>/dev/null || fail "no signature ($archive.asc) in release v$VERSION"
-  _status="$(gpg --homedir "$_gnupg" --batch --status-fd 1 --verify "$work/$archive.asc" "$work/$archive" 2>/dev/null || true)"
+  _status="$(gpg --homedir "$_gnupg" --batch --status-fd 1 --verify "$work/$archive.asc" "$work/$archive" 2>"$work/gpg.log" || true)"
   # VALIDSIG <signing key> ... <primary key fingerprint>: the last field is the key the release is pinned to.
   printf '%s\n' "$_status" | grep '^\[GNUPG:\] GOODSIG ' >/dev/null &&
     printf '%s\n' "$_status" | grep '^\[GNUPG:\] VALIDSIG ' | awk '{print $NF}' | grep -qi "^$PGP_FINGERPRINT\$" ||
-    fail "the signature on $archive is not the release key's"
+    {
+      # gpg's own reason: a wrong key, a damaged file, or a signature this gpg does not accept.
+      gpg --version 2>/dev/null | head -n 1 >&2
+      cat "$work/gpg.log" >&2
+      fail "the signature on $archive is not the release key's"
+    }
   say "Signature ok"
 }
 
