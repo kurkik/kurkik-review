@@ -1,0 +1,173 @@
+name: Kurkik Review
+description: >-
+  Messaging API review for pull requests: which Kafka, RabbitMQ, JMS, Pulsar, SQS, SNS, STOMP, MQTT, NATS and Redis
+  APIs a change adds, removes or changes, and what the inspections find. Posts one PR comment and keeps it up to date.
+author: Pavel Bodiachevskii
+branding:
+  icon: git-pull-request
+  color: purple
+
+inputs:
+  path:
+    description: The project to scan, relative to the repository root.
+    default: "."
+  exclude:
+    description: Leave out files whose path contains one of these texts. One per line.
+    default: ""
+  base-ref:
+    description: >-
+      What to compare against: a commit, branch or tag. Default: the pull request's base commit. Outside a pull
+      request, with no base-ref, only the inspections are reported.
+    default: ""
+  comment:
+    description: Post the report as a pull request comment, updated in place on every run.
+    default: "true"
+  github-token:
+    description: "Token used to post the comment. Needs `pull-requests: write`."
+    default: ${{ github.token }}
+  fail-on:
+    description: >-
+      Fail the job after reporting: `none`, `new-errors` (an ERROR finding the base did not have) or `api-changes`
+      (any API added, removed, changed or moved).
+    default: none
+  license-key:
+    description: >-
+      The Kurkik Review license key (KURKIK-REVIEW-… or KURKIK-ALL-…), from a secret. Default: the
+      KURKIK_REVIEW_LICENSE_KEY or KURKIK_LICENSE_KEY already in the environment.
+    default: ""
+  license-lease:
+    description: >-
+      An offline key (from the offline-key page, or `kurkikr license lease`), for runners that cannot reach the lease
+      server. Checked locally only.
+    default: ""
+  version:
+    description: >-
+      The kurkikr release to use, such as 1.0.0, or `latest`. Default: the release that goes with this version of the
+      action.
+    default: ""
+  kurkikr-path:
+    description: Use this kurkikr binary instead of installing a release.
+    default: ""
+  upload-sarif:
+    description: >-
+      Upload the inspection findings to GitHub code scanning. Needs `security-events: write`, and code scanning enabled
+      for the repository.
+    default: "false"
+  sarif-category:
+    description: The code scanning category of that upload. Change it when the action runs on more than one path.
+    default: kurkik-review
+  upload-artifact:
+    description: Upload the reports (diff.json, diff.md, inspections.md, inspections.sarif, apis.md, topology.md, comment.md) as an artifact.
+    default: "true"
+  artifact-name:
+    description: Name of that artifact. Change it when the action runs more than once in a workflow run.
+    default: kurkik-review
+
+outputs:
+  api-added:
+    description: APIs added.
+    value: ${{ steps.run.outputs.api-added }}
+  api-removed:
+    description: APIs removed.
+    value: ${{ steps.run.outputs.api-removed }}
+  api-changed:
+    description: APIs changed (channel, group, payload, reply, annotation attributes).
+    value: ${{ steps.run.outputs.api-changed }}
+  api-moved:
+    description: APIs declared in other code, otherwise the same.
+    value: ${{ steps.run.outputs.api-moved }}
+  api-changes:
+    description: The four above added up.
+    value: ${{ steps.run.outputs.api-changes }}
+  findings:
+    description: Inspection findings on the head.
+    value: ${{ steps.run.outputs.findings }}
+  new-findings:
+    description: Findings the base did not have.
+    value: ${{ steps.run.outputs.new-findings }}
+  new-errors:
+    description: ERROR findings the base did not have.
+    value: ${{ steps.run.outputs.new-errors }}
+  base-error:
+    description: Why the base could not be read, when it could not.
+    value: ${{ steps.run.outputs.base-error }}
+  comment-url:
+    description: The pull request comment, when one was posted.
+    value: ${{ steps.comment.outputs.comment-url }}
+  report-dir:
+    description: Where the reports were written.
+    value: ${{ steps.run.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install kurkikr
+      id: install
+      if: inputs.kurkikr-path == ''
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/install.sh"
+
+    - name: Run kurkikr
+      id: run
+      shell: bash
+      env:
+        KURKIKR: ${{ inputs.kurkikr-path || steps.install.outputs.bin }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_EXCLUDE: ${{ inputs.exclude }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_LICENSE_KEY: ${{ inputs.license-key }}
+        INPUT_LICENSE_LEASE: ${{ inputs.license-lease }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        REPORT_DIR: ${{ runner.temp }}/kurkik-review
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/run.sh"
+
+    - name: Post the pull request comment
+      id: comment
+      if: inputs.comment == 'true' && github.event.pull_request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        COMMENT_FILE: ${{ steps.run.outputs.report-dir }}/comment.md
+      run: |
+        if url=$(bash "$GITHUB_ACTION_PATH/scripts/action/upsert-comment.sh" "$PR_NUMBER" "$COMMENT_FILE"); then
+          echo "comment-url=$url" >> "$GITHUB_OUTPUT"
+          echo "Comment: $url"
+        else
+          echo "::warning title=Kurkik Review::Could not post the pull request comment. A pull request from a fork gets a read-only token; the report is in the job summary. See docs/github-action.md, 'Pull requests from forks'."
+        fi
+
+    - name: Upload the reports
+      if: inputs.upload-artifact == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.run.outputs.report-dir }}
+        if-no-files-found: ignore
+
+    - name: Upload the findings to code scanning
+      id: sarif
+      if: inputs.upload-sarif == 'true'
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.run.outputs.report-dir }}/inspections.sarif
+        category: ${{ inputs.sarif-category }}
+
+    - name: Say that the findings were not uploaded
+      if: steps.sarif.outcome == 'failure'
+      shell: bash
+      run: |
+        echo "::warning title=Kurkik Review::Could not upload the findings to code scanning. It needs 'security-events: write' and code scanning enabled for the repository. See docs/github-action.md, 'Code scanning'."
+
+    - name: Check fail-on
+      if: inputs.fail-on != 'none'
+      shell: bash
+      env:
+        FAIL_ON: ${{ inputs.fail-on }}
+        API_CHANGES: ${{ steps.run.outputs.api-changes }}
+        NEW_ERRORS: ${{ steps.run.outputs.new-errors }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/fail-on.sh"

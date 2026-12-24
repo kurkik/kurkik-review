@@ -1,0 +1,31 @@
+# Copy to .github/workflows/kurkik-review.yml in the repository to review.
+# Every pull request gets one comment, updated in place on each push: the messaging APIs it adds, removes or changes
+# against the target branch, and the inspection findings by file. See docs/github-action.md.
+name: Kurkik Review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read        # check out the code and fetch the base commit
+  pull-requests: write  # create and update the comment
+  # security-events: write  # with upload-sarif; see docs/github-action.md, "Code scanning"
+
+concurrency:
+  group: kurkik-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  kurkik-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4   # depth 1 is enough: the action fetches the base commit itself
+
+      - uses: kurkik/kurkik-review@master   # pin a release tag or a commit once there is one
+        with:
+          license-key: ${{ secrets.KURKIK_REVIEW_LICENSE_KEY }}
+          # path: services/billing          # a project in a sub-directory
+          # exclude: |                      # leave out files whose path contains one of these
+          #   src/main/java/com/acme/legacy/
+          # fail-on: new-errors             # none (default) | new-errors | api-changes
+          # upload-sarif: true              # findings in code scanning; also run on pushes to the default branch
